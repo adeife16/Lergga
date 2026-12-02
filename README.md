@@ -1,10 +1,14 @@
 # Lergga
 
+<p align="center">
+  <img src="docs/assets/lergga-logo.svg" alt="Lergga logo" width="96">
+</p>
+
 ## 1. Project title and description
 
-**Lergga** is a multi-tenant investment operations platform for fund and financial-services staff. It combines identity and access management, governance, investor and KYC workflows, accounting, investment operations, treasury, compliance, HR, notifications, and reporting in a modular TypeScript monorepo.
+**Lergga** is a multi-tenant investment operations platform for fund and financial-services staff. It combines identity and access management, governance, investor and KYC workflows, accounting, investment operations, treasury, compliance, HR, notifications, and reporting in a modular TypeScript workspace.
 
-The repository contains a Nuxt 4 staff application and an Express 5/PostgreSQL backend. It is presented as a software engineering case study rather than evidence that the full platform is certified for production use.
+The Nuxt 4 staff application and Express 5/PostgreSQL backend are maintained in separate Git repositories and are not tracked by this root case-study repository. Root workspace commands assume both are present in `lergga-client/` and `lergga-server/`. This case study is not evidence that the full platform is certified for production use.
 
 ## 2. Project overview and background
 
@@ -88,6 +92,8 @@ Backend modules include:
 - Storage and health
 
 The frontend provides staff routes for administration, governance, audit, investors, KYC, compliance, documents, notifications, signatures, analytics, CRM, HR, ledger, investments, treasury, and dashboards.
+
+<!-- Screenshot to add here — product dashboard (`docs/assets/case-study-dashboard.png`): Capture the staff dashboard in a desktop browser view. Frame the shot to show the navigation, portfolio or operational summary cards, and a recent approvals/activity panel. Populate it with synthetic data; hide tenant names, account identifiers, and any real financial values. -->
 
 ## 10. System architecture
 
@@ -250,6 +256,8 @@ Permissions follow `module.resource.action` keys. Middleware supports:
 
 Roles map to permissions through junction tables. System permissions and system roles are protected from tenant modification. A last-active-Super-Admin invariant prevents a tenant from removing its only administrative owner.
 
+<!-- Screenshot to add here — role permissions (`docs/assets/case-study-role-permissions.png`): Capture the role-management page with one fictional role selected and its permission list or matrix visible. Show a few enabled and disabled permissions so the access-control view is understandable; exclude real user and tenant details. -->
+
 ## 20. Core business workflows
 
 Representative flows include:
@@ -272,6 +280,8 @@ sequenceDiagram
         DB-->>API: Approved, still pending
     end
 ```
+
+<!-- Screenshot to add here — approval workflow (`docs/assets/case-study-approval-workflow.png`): Capture a single approval-request detail page. Include the request summary, its pending/approved state, the maker-to-approver steps, and the decision timeline. Use fictional names and IDs, and remove sensitive payload details. -->
 
 Other sequences include login/MFA, password reset, document upload and integrity verification, KYC screening, journal posting, and e-signature completion.
 
@@ -528,9 +538,9 @@ The repository does not contain production traffic, uptime, cost, incident, or a
 
 ## 38. Screenshots and UI demonstrations
 
-No sanitized screenshots are currently committed. UI routes exist for login, MFA, dashboards, users, roles, approvals, audit, investors, KYC, compliance, documents, notifications, signatures, treasury, HR, ledger, and analytics.
+No screenshots are currently committed. The descriptions above specify what to capture and where each screenshot belongs in the case study. UI routes also exist for login, MFA, audit, investors, KYC, compliance, documents, notifications, signatures, treasury, HR, ledger, and analytics.
 
-Before publishing screenshots, they should show only test or synthetic data and remove tenant names, email addresses, IDs, MFA values, tokens, and organization branding.
+Before publishing screenshots, use only test or synthetic data. Remove tenant names, email addresses, IDs, MFA values, tokens, and organization branding.
 
 ## 39. System architecture diagrams
 

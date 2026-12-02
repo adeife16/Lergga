@@ -1,7 +1,7 @@
 # Lergga
 
 <p align="center">
-  <img src="docs/assets/lergga-logo.svg" alt="Lergga logo" width="96">
+  <img src="docs/assets/logo.png" alt="Lergga logo" width="96">
 </p>
 
 ## 1. Project title and description

@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title">
-  <title id="title">Lergga</title>
-  <rect width="128" height="128" rx="28" fill="#102A43"/>
-  <path d="M42 32v64h48" fill="none" stroke="#58D6B2" stroke-linecap="round" stroke-linejoin="round" stroke-width="14"/>
-  <path d="M70 72h20M70 84h20" fill="none" stroke="#D8F7EE" stroke-linecap="round" stroke-width="6"/>
-</svg>

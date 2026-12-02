@@ -1,0 +1,30 @@
+{
+  "name": "lergga",
+  "private": true,
+  "packageManager": "pnpm@9.6.0",
+  "scripts": {
+    "dev": "dotenv -q -e .env -- turbo run dev --parallel",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:unit": "turbo run test:unit",
+    "test:integration": "turbo run test:integration",
+    "api:generate": "pnpm --filter lergga-server openapi:export && pnpm --filter lergga-client api:types",
+    "api:check": "pnpm api:generate && git diff --exit-code -- lergga-server/openapi.json lergga-client/app/types/generated-api.d.ts",
+    "migrate:up": "dotenv -q -e .env -- pnpm --filter lergga-server migrate:up",
+    "migrate:down": "dotenv -q -e .env -- pnpm --filter lergga-server migrate:down",
+    "migrate:create": "dotenv -q -e .env -- pnpm --filter lergga-server migrate:create",
+    "bootstrap:admin": "dotenv -q -e .env -- pnpm --filter lergga-server bootstrap:admin",
+    "guard:audit": "pnpm --filter lergga-server guard:audit",
+    "guard:routes": "pnpm --filter lergga-server guard:routes",
+    "guard:migrations": "pnpm --filter lergga-server guard:migrations",
+    "launch:backup": "bash infra/scripts/backup-postgres.sh",
+    "launch:restore": "bash infra/scripts/restore-postgres.sh",
+    "launch:smoke": "bash infra/scripts/smoke-test.sh"
+  },
+  "devDependencies": {
+    "dotenv-cli": "^11.1.0",
+    "turbo": "^2.5.0"
+  }
+}

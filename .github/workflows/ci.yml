@@ -1,0 +1,187 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: lergga_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d lergga_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      NODE_ENV: test
+      CORS_ORIGIN: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.6.0
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure ephemeral test credentials
+        run: |
+          db_password="$(openssl rand -hex 24)"
+          jwt_secret="$(openssl rand -hex 32)"
+          jwt_refresh_secret="$(openssl rand -hex 32)"
+          encryption_key="$(openssl rand -hex 32)"
+          {
+            printf 'CI_DB_PASSWORD=%s\n' "$db_password"
+            printf 'DATABASE_URL=postgresql://lergga_app:%s@localhost:5432/lergga_test\n' "$db_password"
+            printf 'JWT_SECRET=%s\n' "$jwt_secret"
+            printf 'JWT_REFRESH_SECRET=%s\n' "$jwt_refresh_secret"
+            printf 'ENCRYPTION_MASTER_KEY=%s\n' "$encryption_key"
+          } >> "$GITHUB_ENV"
+
+      - name: Create non-bypass application role
+        env:
+          POSTGRES_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/lergga_test
+        run: |
+          psql "$POSTGRES_ADMIN_URL" -v ON_ERROR_STOP=1 -v app_password="$CI_DB_PASSWORD" <<'SQL'
+          CREATE ROLE lergga_app LOGIN PASSWORD :'app_password';
+          GRANT CONNECT, CREATE ON DATABASE lergga_test TO lergga_app;
+          SQL
+
+      - name: Verify migrations up, down, and up
+        id: migrations
+        continue-on-error: true
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/lergga_test
+        run: |
+          migration_count="$(find lergga-server/migrations -maxdepth 1 -type f -name '*.cjs' | wc -l)"
+          pnpm --filter lergga-server exec node-pg-migrate up --no-verbose
+          pnpm --filter lergga-server exec node-pg-migrate down "$migration_count" --no-verbose
+          pnpm --filter lergga-server exec node-pg-migrate up --no-verbose
+
+      - name: Grant application database access
+        id: grants
+        continue-on-error: true
+        env:
+          POSTGRES_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/lergga_test
+        run: |
+          psql "$POSTGRES_ADMIN_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          GRANT USAGE, CREATE ON SCHEMA public TO lergga_app;
+          GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO lergga_app;
+          GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO lergga_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+            GRANT ALL PRIVILEGES ON TABLES TO lergga_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+            GRANT USAGE, SELECT ON SEQUENCES TO lergga_app;
+          SQL
+
+      - name: Transactional audit guard
+        id: audit-guard
+        continue-on-error: true
+        run: pnpm guard:audit
+
+      - name: Permission route guard
+        id: route-guard
+        continue-on-error: true
+        run: pnpm guard:routes
+
+      - name: Migration tenant isolation guard
+        id: migration-guard
+        continue-on-error: true
+        run: pnpm guard:migrations
+
+      - name: Check generated API contract drift
+        id: api-drift
+        continue-on-error: true
+        run: pnpm api:check
+
+      - name: Lint
+        id: lint
+        continue-on-error: true
+        run: pnpm lint
+
+      - name: Typecheck
+        id: typecheck
+        continue-on-error: true
+        run: pnpm typecheck
+
+      - name: Unit tests
+        id: unit
+        continue-on-error: true
+        run: pnpm test:unit
+
+      - name: Integration tests
+        id: integration
+        continue-on-error: true
+        run: pnpm test:integration
+
+      - name: Build
+        id: build
+        continue-on-error: true
+        run: pnpm build
+
+      - name: Dependency audit
+        id: audit
+        continue-on-error: true
+        run: pnpm audit --audit-level high
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Secret scan
+        id: secrets
+        continue-on-error: true
+        run: go run github.com/gitleaks/gitleaks/v8@v8.24.3 dir --redact --exit-code 1 .
+
+      - name: Fail if any quality check failed
+        if: always()
+        env:
+          MIGRATIONS: ${{ steps.migrations.outcome }}
+          GRANTS: ${{ steps.grants.outcome }}
+          AUDIT_GUARD: ${{ steps.audit-guard.outcome }}
+          ROUTE_GUARD: ${{ steps.route-guard.outcome }}
+          MIGRATION_GUARD: ${{ steps.migration-guard.outcome }}
+          API_DRIFT: ${{ steps.api-drift.outcome }}
+          LINT: ${{ steps.lint.outcome }}
+          TYPECHECK: ${{ steps.typecheck.outcome }}
+          UNIT: ${{ steps.unit.outcome }}
+          INTEGRATION: ${{ steps.integration.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+          AUDIT: ${{ steps.audit.outcome }}
+          SECRETS: ${{ steps.secrets.outcome }}
+        run: |
+          printf 'migrations=%s grants=%s audit_guard=%s route_guard=%s migration_guard=%s api_drift=%s lint=%s typecheck=%s unit=%s integration=%s build=%s audit=%s secrets=%s\n' \
+            "$MIGRATIONS" "$GRANTS" "$AUDIT_GUARD" "$ROUTE_GUARD" "$MIGRATION_GUARD" "$API_DRIFT" "$LINT" "$TYPECHECK" "$UNIT" "$INTEGRATION" "$BUILD" "$AUDIT" "$SECRETS"
+          test "$MIGRATIONS" = success &&
+          test "$GRANTS" = success &&
+          test "$AUDIT_GUARD" = success &&
+          test "$ROUTE_GUARD" = success &&
+          test "$MIGRATION_GUARD" = success &&
+          test "$API_DRIFT" = success &&
+          test "$LINT" = success &&
+          test "$TYPECHECK" = success &&
+          test "$UNIT" = success &&
+          test "$INTEGRATION" = success &&
+          test "$BUILD" = success &&
+          test "$AUDIT" = success &&
+          test "$SECRETS" = success

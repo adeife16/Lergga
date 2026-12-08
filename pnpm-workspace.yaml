@@ -1,3 +1,4 @@
 packages:
+  - packages/*
   - lergga-server
   - lergga-client

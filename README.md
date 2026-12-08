@@ -8,13 +8,13 @@
 
 **Lergga** is a multi-tenant investment operations platform for fund and financial-services staff. It combines identity and access management, governance, investor and KYC workflows, accounting, investment operations, treasury, compliance, HR, notifications, and reporting in a modular TypeScript workspace.
 
-The Nuxt 4 staff application and Express 5/PostgreSQL backend are maintained in separate Git repositories and are not tracked by this root case-study repository. Root workspace commands assume both are present in `lergga-client/` and `lergga-server/`. This case study is not evidence that the full platform is certified for production use.
+The Nuxt 4 staff application and Express 5/PostgreSQL backend are maintained in a pnpm workspace alongside shared contracts. This case study is not evidence that the full platform is certified for production use.
 
 ## 2. Project overview and background
 
 Investment organizations coordinate sensitive operational work across many teams and systems. A platform for this environment must isolate tenants, preserve financial history, route approvals, record actions, and support regulated document and compliance workflows.
 
-Lergga was built as an end-to-end reference implementation of those concerns. The repository includes 61 database migrations, 22 backend modules, 51 Vue route views, generated API types, unit and integration tests, browser tests, and CI checks.
+Lergga was built as an end-to-end reference implementation of those concerns. The repository includes 63 database migrations, 24 backend modules, 52 Vue route views, a shared workspace package, generated API types, unit and integration tests, browser tests, and CI checks.
 
 ## 3. Business problem being solved
 
@@ -52,8 +52,40 @@ Stakeholders include executive sponsors, operations teams, compliance and risk t
 - Automate quality checks and migration validation in CI.
 - Maintain a modular architecture that can grow one domain at a time.
 
+## 6. My role and responsibilities
 
-## 7. Technology stack
+I served as the primary full-stack engineer and technical owner. My responsibilities included:
+
+- Designing the modular monolith, database, API, and shared contract boundaries.
+- Implementing tenant isolation, identity, MFA, RBAC, audit, and maker-checker workflows.
+- Designing append-only migrations and financial data constraints.
+- Building domain modules and reusable storage, notification, queue, and validation services.
+- Building staff-facing Nuxt routes and permission-aware interfaces.
+- Writing unit, integration, and browser tests.
+- Implementing CI guards and API-contract verification.
+- Creating local and production infrastructure configuration and operating scripts.
+
+## 7. Team structure and collaboration
+
+The repository is most accurately represented as a small senior-engineering ownership model rather than a large named delivery team:
+
+```text
+Product / domain owner
+        |
+        v
+Full-stack platform engineer
+   |              |
+Backend/API    Frontend/UX
+   |              |
+Database / security / DevOps concerns
+        |
+        v
+Review, test, and CI gates
+```
+
+Named team members and external decision makers are omitted unless they are represented by repository evidence.
+
+## 8. Technology stack
 
 | Layer | Technologies |
 |---|---|
@@ -62,7 +94,8 @@ Stakeholders include executive sponsors, operations teams, compliance and risk t
 | Database | PostgreSQL 16, `node-pg-migrate` |
 | Authentication | Argon2id, JWT, rotating refresh tokens, TOTP MFA |
 | Validation | Zod |
-| Queue | `pg-boss` backed by PostgreSQL |
+| Queue | BullMQ backed by Redis 7 |
+| Shared contracts | `@lergga/shared` pnpm workspace package |
 | Logging | Pino and Pino HTTP |
 | API contract | OpenAPI, Swagger UI, `openapi-typescript` |
 | Storage | Local, S3-compatible, and memory providers |
@@ -70,7 +103,7 @@ Stakeholders include executive sponsors, operations teams, compliance and risk t
 | Tooling | pnpm workspaces, Turborepo, ESLint, Prettier |
 | Infrastructure | Docker Compose, GitHub Actions |
 
-## 8. Core application modules and features
+## 9. Core application modules and features
 
 Backend modules include:
 
@@ -89,6 +122,9 @@ Backend modules include:
 - HR
 - Compliance
 - Analytics
+- Suitability
+- Data protection
+- Tenant administration
 - Storage and health
 
 The frontend provides staff routes for administration, governance, audit, investors, KYC, compliance, documents, notifications, signatures, analytics, CRM, HR, ledger, investments, treasury, and dashboards.
@@ -105,8 +141,8 @@ flowchart LR
     M --> S[Controllers and services]
     S --> R[Repositories]
     R --> P[(PostgreSQL 16)]
-    S --> J[pg-boss workers]
-    J --> P
+    S --> J[BullMQ workers]
+    J --> Rds[(Redis 7)]
     S --> O[Storage providers]
     S --> N[Notification adapters]
     O --> L[Local filesystem]
@@ -124,7 +160,7 @@ The backend is a modular monolith: modules keep explicit boundaries, but a singl
 | PostgreSQL RLS | Tenant isolation at the database boundary | Session context and role configuration are operationally sensitive |
 | Append-only audit | Detectable history and stronger accountability | Storage and verification costs grow with audit volume |
 | Maker-checker | Separation of duties for sensitive actions | More workflow latency and state to manage |
-| PostgreSQL-backed jobs | Fewer infrastructure dependencies | Less specialized than a dedicated queue service |
+| Redis/BullMQ jobs | Retries, scheduling, workers, and dead-letter routing | Requires Redis availability and operational monitoring |
 | OpenAPI generation | Prevents API/client contract drift | Generated artifacts require CI and review discipline |
 
 ## 12. Frontend architecture
@@ -318,6 +354,10 @@ The storage abstraction supports put, get, delete, existence, metadata, and sign
 
 PostgreSQL `numeric` columns and decimal-aware application dependencies avoid floating-point financial arithmetic. Corrections use reversing entries rather than edits or deletes.
 
+### Journal posting
+
+The ledger controller validates line account and currency data, accepts an idempotency key from the body or `Idempotency-Key` header, and evaluates whether manual journal posting requires approval. Draft journals use a separate create-void lifecycle. Posted journals are reversed through a dedicated reversal endpoint with a reversal date and optional reason. Period overrides are detected from the authenticated user's permissions.
+
 ## 23. Third-party integrations
 
 The implementation defines adapters for:
@@ -327,9 +367,9 @@ The implementation defines adapters for:
 - SMTP/MailHog
 - Email, SMS, push, and in-app notifications
 - ClamAV-compatible antivirus scanning
-- pg-boss jobs
+- Redis 7 + BullMQ jobs
 
-Integration defaults include Docker Compose services for PostgreSQL, MinIO, and MailHog. External production credentials should be supplied through a secrets manager and never committed.
+Integration defaults include Docker Compose services for PostgreSQL, Redis, MinIO, and MailHog. External production credentials should be supplied through a secrets manager and never committed.
 
 ## 24. Transaction management and data consistency
 
@@ -345,7 +385,7 @@ Consistent patterns include:
 
 ## 25. Background jobs and queue processing
 
-`pg-boss` is used for notification, document integrity, reminder, screening, and analytics workers. Workers are isolated in modules and can retry through queue state.
+Redis 7 and BullMQ are used for notification, document integrity, reminder, screening, and analytics workers. Workers are isolated in modules and support delays, retries, recurring schedules, and dead-letter routing.
 
 Operational concerns include:
 
@@ -417,11 +457,11 @@ pnpm guard:routes
 pnpm guard:migrations
 ```
 
-Repository snapshot: 107 backend test source files and 10 client test source files were found.
+Repository snapshot: 113 backend test source files and 10 client test source files were found.
 
 ## 30. CI/CD pipeline
 
-GitHub Actions provisions PostgreSQL 16 and runs:
+GitHub Actions provisions PostgreSQL 16 and Redis 7 and runs:
 
 1. Frozen pnpm dependency installation.
 2. Migration up/down/up verification.
@@ -447,7 +487,7 @@ flowchart LR
     LB --> A[Express API instances]
     A --> PG[(PostgreSQL primary)]
     PG --> PR[(Read replica, optional)]
-    A --> B[pg-boss queue]
+    A --> B[(Redis 7 + BullMQ)]
     A --> S[(S3-compatible object storage)]
     A --> M[SMTP provider]
     A --> AV[Antivirus service]
@@ -457,9 +497,10 @@ Deployment should run migrations before serving a new application version, use s
 
 ## 32. Infrastructure and server configuration overview
 
-Local Compose services provide PostgreSQL, MinIO, and MailHog. The backend requires:
+Local Compose services provide PostgreSQL, Redis, MinIO, and MailHog. The backend requires:
 
 - PostgreSQL connection settings.
+- Redis connection settings.
 - JWT and refresh-token secrets.
 - An encryption master key.
 - CORS origins.
@@ -527,10 +568,10 @@ Representative challenges include:
 
 Repository-backed measures:
 
-- 61 database migrations.
-- 22 backend modules.
-- 51 Vue route views.
-- 107 backend test source files.
+- 63 database migrations.
+- 24 backend modules.
+- 52 Vue route views.
+- 113 backend test source files.
 - 10 client test source files.
 - Migration reversal, audit, route, API-contract, lint, typecheck, test, build, dependency, and secret checks in CI.
 
@@ -649,6 +690,7 @@ Useful services:
 | PostgreSQL | `localhost:5432` |
 | MinIO console | `http://localhost:9001` |
 | MailHog | `http://localhost:8025` |
+| Redis | `localhost:6379` |
 
 Run quality checks:
 
@@ -682,7 +724,7 @@ pnpm api:check
 - Demonstrating absence of evidence is better than claiming an outcome not measured.
 - Sanitized examples and diagrams are essential when real financial data cannot be shared.
 
-## 47. Future improvements and suggested priorities
+## 47. Future improvements and roadmap
 
 1. Add production telemetry, SLOs, dashboards, and alert policies.
 2. Add reproducible seed data and a documented demo environment.

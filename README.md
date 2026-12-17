@@ -14,7 +14,7 @@ The Nuxt 4 staff application and Express 5/PostgreSQL backend are maintained in 
 
 Investment organizations coordinate sensitive operational work across many teams and systems. A platform for this environment must isolate tenants, preserve financial history, route approvals, record actions, and support regulated document and compliance workflows.
 
-Lergga was built as an end-to-end reference implementation of those concerns. The repository includes 63 database migrations, 24 backend modules, 52 Vue route views, a shared workspace package, generated API types, unit and integration tests, browser tests, and CI checks.
+Lergga was built as an end-to-end reference implementation of those concerns. The repository includes 64 database migrations, 24 backend modules, 253 documented OpenAPI paths, 55 Vue route views, a shared workspace package, generated API types, demo data seeding scripts, unit and integration tests, browser tests, and CI checks.
 
 ## 3. Business problem being solved
 
@@ -99,7 +99,7 @@ Named team members and external decision makers are omitted unless they are repr
 | Logging | Pino and Pino HTTP |
 | API contract | OpenAPI, Swagger UI, `openapi-typescript` |
 | Storage | Local, S3-compatible, and memory providers |
-| Testing | Vitest, Supertest, Playwright, Testing Library |
+| Testing | Vitest, Supertest, Playwright, Testing Library, fast-check |
 | Tooling | pnpm workspaces, Turborepo, ESLint, Prettier |
 | Infrastructure | Docker Compose, GitHub Actions |
 
@@ -127,7 +127,7 @@ Backend modules include:
 - Tenant administration
 - Storage and health
 
-The frontend provides staff routes for administration, governance, audit, investors, KYC, compliance, documents, notifications, signatures, analytics, CRM, HR, ledger, investments, treasury, and dashboards.
+The frontend provides 55 Vue route views covering staff workspaces for tenant and user/role administration, governance and approvals, audit and hash-chain verification, investors and categories, KYC, AML screening/monitoring/watchlist, risk questionnaires, suitability, data protection, documents and e-signatures, notifications and reminders, analytics and exports, CRM, HR, general ledger, investments, treasury (including petty cash, AP, AR, budgets, and FX), security/MFA settings, and dashboards, alongside public marketing and legal pages.
 
 <!-- Screenshot to add here — product dashboard (`docs/assets/case-study-dashboard.png`): Capture the staff dashboard in a desktop browser view. Frame the shot to show the navigation, portfolio or operational summary cards, and a recent approvals/activity panel. Populate it with synthetic data; hide tenant names, account identifiers, and any real financial values. -->
 
@@ -165,7 +165,7 @@ The backend is a modular monolith: modules keep explicit boundaries, but a singl
 
 ## 12. Frontend architecture
 
-- Nuxt 4 file-based routing and layouts.
+- Nuxt 4 file-based routing, layouts, and server routes (e.g., `/api/contact`).
 - Vue 3 Composition API.
 - Pinia for state that needs a shared store.
 - Composables for API access, session state, permissions, and UI concerns.
@@ -218,7 +218,7 @@ Error responses are normalized:
 }
 ```
 
-Swagger UI is available at `/api/docs`, and `lergga-server/openapi.json` is generated for the frontend contract. `pnpm api:check` verifies generated artifacts do not drift.
+Swagger UI is available at `/api/docs` (disabled by default in production unless `ENABLE_SWAGGER_IN_PROD=true`), and `lergga-server/openapi.json` (253 paths) is generated for the frontend contract. `pnpm api:check` verifies generated artifacts do not drift.
 
 ## 15. Database design and ER diagrams
 
@@ -253,7 +253,7 @@ erDiagram
 - Document entities can own versions, legal holds, integrity checks, and signatures.
 - Approval requests own decisions and payload snapshots.
 - Migration constraints include primary keys, foreign keys, enums/check constraints, uniqueness, and timestamps.
-- Posted journal records use database triggers to reject updates and deletes.
+- Posted journal records use database triggers to reject updates, deletes, and post-posting line inserts.
 
 ## 17. Database indexing and optimization
 
@@ -323,17 +323,20 @@ Other sequences include login/MFA, password reset, document upload and integrity
 
 ## 21. Key engineering implementations
 
-- Transaction-local PostgreSQL tenant context.
+- Transaction-local PostgreSQL tenant context with a non-superuser runtime role assertion (`lergga_app`) and version-compatible view security policies.
 - Tenant RLS on tenant-owned tables.
 - Append-only, hash-chained audit events.
-- Immutable posted journal triggers.
+- Immutable posted journal triggers (blocking updates, deletes, and post-posting line inserts).
+- Redis-backed tenant-scoped idempotency and distributed rate limiting.
 - Refresh-token reuse detection.
 - TOTP and recovery-code implementation.
 - Maker-checker policy engine.
 - Pluggable storage providers.
 - File MIME and magic-byte validation.
-- Notification and reminder workers.
+- Notification, reminder, document-integrity, screening, and async analytics export (PDF/XLSX/CSV) workers.
+- Google Service Account RS256 OAuth2 token exchange with automatic refresh for FCM push notifications.
 - OpenAPI export and generated frontend types.
+- Reproducible demo data seeding scripts (`seed:demo`, `seed:demo:reset`, `seed:demo:prod`, and `seed:demo:prod:reset`).
 - Migration and permission route guards in CI.
 
 ## 22. Technical deep dives
@@ -385,7 +388,7 @@ Consistent patterns include:
 
 ## 25. Background jobs and queue processing
 
-Redis 7 and BullMQ are used for notification, document integrity, reminder, screening, and analytics workers. Workers are isolated in modules and support delays, retries, recurring schedules, and dead-letter routing.
+Redis 7 and BullMQ are used for notification, document integrity, reminder, screening, analytics refresh, and async analytics export (PDF, XLSX, and CSV artifact generation) workers. Workers are isolated in modules and support delays, retries, recurring schedules, and dead-letter routing.
 
 Operational concerns include:
 
@@ -403,19 +406,22 @@ Logs should exclude passwords, access/refresh tokens, MFA codes, private keys, a
 
 ## 27. Application security considerations
 
-- Helmet security headers and HSTS configuration.
+- Helmet security headers, HSTS configuration, and `trust proxy` support.
 - CORS allowlists.
-- Tiered IP rate limits.
+- Tiered Redis-backed IP rate limits and tenant-scoped idempotency keys.
 - 1 MB JSON/URL-encoded body limits.
 - Argon2id passwords and short-lived JWTs.
 - Refresh-token family revocation.
 - MFA and recovery codes.
-- Transaction-local tenant RLS.
-- Immutable and append-only audit/financial records.
+- Transaction-local tenant RLS enforced with a startup non-superuser database role assertion (`lergga_app`).
+- Immutable and append-only audit/financial records (including posted journal line insert immutability).
+- Compliance read audits and compliance hold controls.
 - File validation through declared MIME type, magic bytes, and signed URLs.
 - Zod validation at request boundaries.
+- TLS/STARTTLS SMTP transport support and FCM push OAuth2 service-account authentication (with silent mock fallbacks disallowed in production).
+- Swagger UI disabled by default in production (`ENABLE_SWAGGER_IN_PROD=true` opt-in).
 - Dependency audit and secret scanning in CI.
-- Environment validation that fails fast.
+- Environment validation that fails fast (including enforcing `STORAGE_PROVIDER=s3` and explicit `CORS_ORIGIN` in production).
 
 ## 28. Performance and scalability considerations
 
@@ -438,7 +444,7 @@ No production load benchmark or capacity claim is included in this repository sn
 
 The test strategy combines:
 
-- Unit tests for services, crypto, validation, and adapters.
+- Unit and property-based tests (`fast-check`) for services, double-entry ledger invariants, crypto, validation, and adapters.
 - Integration tests for PostgreSQL transactions and tenant isolation.
 - Penetration-style tests for privilege escalation and cross-tenant access.
 - Security guards for transactionally recorded audit events and permission routes.
@@ -457,22 +463,22 @@ pnpm guard:routes
 pnpm guard:migrations
 ```
 
-Repository snapshot: 113 backend test source files and 10 client test source files were found.
+Repository snapshot: 113 backend test source files and 10 client test source files (7 Vitest unit/component tests and 3 Playwright browser specs) were found.
 
 ## 30. CI/CD pipeline
 
 GitHub Actions provisions PostgreSQL 16 and Redis 7 and runs:
 
 1. Frozen pnpm dependency installation.
-2. Migration up/down/up verification.
-3. Application database role creation.
+2. Ephemeral test credentials and non-bypass application database role (`lergga_app`) creation.
+3. Migration up/down/up verification and application schema/table grants.
 4. Audit, route, and migration guards.
 5. OpenAPI contract drift verification.
 6. Lint and strict typecheck.
 7. Unit and integration tests.
 8. Frontend and backend builds.
-9. Dependency audit.
-10. Secret scanning.
+9. Dependency audit (`pnpm audit --audit-level high`).
+10. Secret scanning (`gitleaks`).
 
 The CI aggregates step outcomes and fails if any quality gate fails.
 
@@ -497,16 +503,16 @@ Deployment should run migrations before serving a new application version, use s
 
 ## 32. Infrastructure and server configuration overview
 
-Local Compose services provide PostgreSQL, Redis, MinIO, and MailHog. The backend requires:
+Local Compose services (`docker-compose.yml`) provide PostgreSQL, Redis, MinIO, and MailHog. The production Compose stack (`docker-compose.prod.yml`) builds multi-stage images for the Express API server and Nuxt 4 client alongside Redis 7 and MinIO, connecting to an external PostgreSQL database using the non-superuser `lergga_app` role (two-role setup with a separate migration/admin role). The backend requires:
 
-- PostgreSQL connection settings.
+- PostgreSQL connection settings (non-superuser `lergga_app` runtime role, plus optional `DATABASE_ADMIN_URL` for migrations/bootstrapping).
 - Redis connection settings.
-- JWT and refresh-token secrets.
+- JWT, refresh-token, export-signing, and storage-signing secrets.
 - An encryption master key.
-- CORS origins.
-- Storage provider settings.
-- SMTP settings.
-- Optional antivirus and external notification configuration.
+- CORS origins (explicit allowlist required in production) and optional `TRUST_PROXY_HOPS`.
+- Storage provider settings (`STORAGE_PROVIDER=s3` enforced in production).
+- SMTP settings (with TLS/STARTTLS support).
+- Optional antivirus and environment-driven SMS/push notification configuration (including FCM service-account OAuth2 credentials).
 
 The example environment file describes local configuration names. Production environments should use managed secrets and TLS.
 
@@ -559,7 +565,7 @@ Representative challenges include:
 
 - PostgreSQL RLS adds operational complexity but provides stronger isolation than API filtering alone.
 - A modular monolith improves delivery speed and transaction boundaries but must avoid repository-level cross-module coupling.
-- A PostgreSQL queue reduces infrastructure choices but is less specialized than external queue platforms.
+- Redis 7 and BullMQ provide dedicated retries, scheduling, and dead-letter routing, but add an operational dependency compared to a database-backed queue.
 - Append-only audit and immutable journals improve evidence but increase storage and require explicit correction workflows.
 - In-memory frontend tokens reduce persistent XSS exposure but require careful refresh and session recovery behavior.
 - Strict validation improves trust but requires versioning and user-facing error handling for evolving contracts.
@@ -568,18 +574,19 @@ Representative challenges include:
 
 Repository-backed measures:
 
-- 63 database migrations.
+- 64 database migrations.
 - 24 backend modules.
-- 52 Vue route views.
+- 253 documented OpenAPI paths.
+- 55 Vue route views.
 - 113 backend test source files.
-- 10 client test source files.
+- 10 client test source files (7 Vitest + 3 Playwright E2E).
 - Migration reversal, audit, route, API-contract, lint, typecheck, test, build, dependency, and secret checks in CI.
 
 The repository does not contain production traffic, uptime, cost, incident, or adoption metrics. Those values should not be inferred or presented as achieved outcomes.
 
 ## 38. Screenshots and UI demonstrations
 
-No screenshots are currently committed. The descriptions above specify what to capture and where each screenshot belongs in the case study. UI routes also exist for login, MFA, audit, investors, KYC, compliance, documents, notifications, signatures, treasury, HR, ledger, and analytics.
+No screenshots are currently committed. The descriptions above specify what to capture and where each screenshot belongs in the case study. UI routes also exist for login, MFA, tenant administration, role permissions, audit, investors, KYC, compliance, suitability, data protection, documents, notifications, reminders, signatures, CRM, treasury, HR, ledger, investments, and analytics.
 
 Before publishing screenshots, use only test or synthetic data. Remove tenant names, email addresses, IDs, MFA values, tokens, and organization branding.
 
@@ -677,6 +684,7 @@ pnpm install
 cp .env.example .env
 docker compose up -d
 pnpm migrate:up
+pnpm --filter lergga-server seed:demo # optional synthetic demo data
 pnpm dev
 ```
 
@@ -706,7 +714,7 @@ pnpm api:check
 ## 45. Limitations and known constraints
 
 - The repository does not prove regulatory, audit, or financial-certification compliance.
-- Some module UIs may be placeholders or not integrate every backend capability.
+- While all 24 backend domain areas have corresponding staff UI views, some backend endpoints or secondary workflows may not yet be surfaced in the frontend.
 - Production capacity benchmarks are absent.
 - Screenshots and deployment evidence are not included.
 - External systems require credentials and environment-specific configuration.
@@ -727,7 +735,7 @@ pnpm api:check
 ## 47. Future improvements and roadmap
 
 1. Add production telemetry, SLOs, dashboards, and alert policies.
-2. Add reproducible seed data and a documented demo environment.
+2. Publish a hosted, documented demo environment built on the demo seeding scripts.
 3. Complete API and UI integration for every implemented module.
 4. Add scheduled restore tests and backup verification.
 5. Add load and soak tests with measurable thresholds.
